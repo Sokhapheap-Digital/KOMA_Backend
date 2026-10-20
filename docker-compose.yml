@@ -1,0 +1,19 @@
+version: '3.8'
+services:
+  app:
+    build: .
+    container_name: koma-api
+    restart: unless-stopped
+    environment:
+      # Supabase connection – fill in your Supabase connection string
+      DATABASE_URL: "${DATABASE_URL}"
+      TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN}"
+      JWT_ACCESS_SECRET: "${JWT_ACCESS_SECRET}"
+      JWT_REFRESH_SECRET: "${JWT_REFRESH_SECRET}"
+      CORS_ORIGINS: "${CORS_ORIGINS}"
+      PORT: "${PORT:-8000}"
+      DEMO_MODE: "${DEMO_MODE}"
+    ports:
+      - "${PORT:-8000}:8000"
+    command: >
+      sh -c "npm run migrate && npm run seed && npm start"
