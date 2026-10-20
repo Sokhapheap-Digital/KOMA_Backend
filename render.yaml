@@ -13,7 +13,7 @@ services:
     # ---- Environment variables (fill in when you create the service) ----
     envVars:
       - key: DATABASE_URL
-        value: "postgresql://postgres:B0M6gZi1rXEhqUfi@db.cznjvmafkzldxraajskt.supabase.co:5432/postgres"                         # 👉 Supabase connection string (e.g. postgresql://USER:PASSWORD@HOST:5432/DATABASE)
+        value: "postgresql://postgres.cznjvmafkzldxraajskt:B0M6gZi1rXEhqUfi@aws-0-ap-northeast-2.pooler.supabase.com:5432/postgres"                         # 👉 Supabase connection string (e.g. postgresql://USER:PASSWORD@HOST:5432/DATABASE)
         required: true
         description: Supabase PostgreSQL connection URL
       - key: TELEGRAM_BOT_TOKEN
