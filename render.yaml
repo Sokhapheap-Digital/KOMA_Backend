@@ -1,0 +1,37 @@
+# render.yaml – place it in the repo root
+services:
+  - type: web
+    name: koma-backend
+    env: docker
+    dockerfilePath: Dockerfile            # uses the Dockerfile above
+    plan: starter                         # or a higher‑tier plan you prefer
+    region: oregon                        # any region you like
+    branch: master                        # build from this branch
+    healthCheckPath: /health              # optional health endpoint
+    autoDeploy: true
+
+    # ---- Environment variables (fill in when you create the service) ----
+    envVars:
+      - key: DATABASE_URL
+        value: ""                         # 👉 Supabase connection string (e.g. postgresql://USER:PASSWORD@HOST:5432/DATABASE)
+        required: true
+        description: Supabase PostgreSQL connection URL
+      - key: TELEGRAM_BOT_TOKEN
+        value: ""
+        required: true
+        description: Telegram bot token from @BotFather
+      - key: JWT_ACCESS_SECRET
+        value: "change_me_access"
+        required: true
+      - key: JWT_REFRESH_SECRET
+        value: "change_me_refresh"
+        required: true
+      - key: CORS_ORIGINS
+        value: "https://demo.komakh.com,https://komakh.com"
+        required: false
+      - key: DEMO_MODE
+        value: "false"
+        required: false
+      - key: PORT
+        value: "8000"
+        required: false
