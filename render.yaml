@@ -13,18 +13,18 @@ services:
     # ---- Environment variables (fill in when you create the service) ----
     envVars:
       - key: DATABASE_URL
-        value: ""                         # 👉 Supabase connection string (e.g. postgresql://USER:PASSWORD@HOST:5432/DATABASE)
+        value: "postgresql://postgres.ydftzzpysvjvmabuqyyw:513B4zerxXsMkxm8@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres"                         # 👉 Supabase connection string (e.g. postgresql://USER:PASSWORD@HOST:5432/DATABASE)
         required: true
         description: Supabase PostgreSQL connection URL
       - key: TELEGRAM_BOT_TOKEN
-        value: ""
+        value: "8968300080:AAGgshkR6a-XgIyibaNSAIDyMVhRlT7oIz8"
         required: true
         description: Telegram bot token from @BotFather
       - key: JWT_ACCESS_SECRET
-        value: "change_me_access"
+        value: "b1d5c50d9458c5a3da1cc653a542b33d1631ef5e1add451013940c81a785211f"
         required: true
       - key: JWT_REFRESH_SECRET
-        value: "change_me_refresh"
+        value: "60c9f70e137c9acd2b27078394b19f0e0100c0e448788ac4502c32c520e288f5"
         required: true
       - key: CORS_ORIGINS
         value: "https://demo.komakh.com,https://komakh.com"
