@@ -156,27 +156,33 @@ router.post('/logout', async (req: Request, res: Response): Promise<void> => {
   res.status(200).json({ success: true, message: 'Logged out successfully.' });
 });
 
-// Demo Login Bypass (active when DEMO_MODE=true)
+// Demo / Developer Quick Login (active when DEMO_MODE=true)
 router.post('/demo-login', async (req: Request, res: Response): Promise<void> => {
   if (!env.DEMO_MODE) {
     res.status(403).json({ error: 'Demo login is disabled in production.' });
     return;
   }
 
-  // Fetch or upsert demo parent
+  const telegramId = req.body?.telegramId ? Number(req.body.telegramId) : 827364512;
+  const telegramUsername = req.body?.telegramUsername || (telegramId === 827364512 ? 'sokhachan' : null);
+  const name = req.body?.name || (telegramId === 827364512 ? 'Sokha Chan' : 'Parent User');
+  const nameKh = req.body?.nameKh || (telegramId === 827364512 ? 'ចាន់ សុខា' : name);
+
+  // Fetch or upsert demo/test parent
   const upsertRes = await query(
     `INSERT INTO parents (telegram_id, telegram_username, name, name_kh, phone, email, address, preferred_language)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      ON CONFLICT (telegram_id) DO UPDATE 
-     SET name = EXCLUDED.name
+     SET name = EXCLUDED.name,
+         telegram_username = COALESCE(EXCLUDED.telegram_username, parents.telegram_username)
      RETURNING *`,
     [
-      827364512,
-      'sokhachan',
-      'Sokha Chan',
-      'ចាន់ សុខា',
+      telegramId,
+      telegramUsername,
+      name,
+      nameKh,
       '+855 12 345 678',
-      'sokha.family@gmail.com',
+      'test.parent@koma.health',
       'Phnom Penh, Cambodia',
       'kh',
     ]

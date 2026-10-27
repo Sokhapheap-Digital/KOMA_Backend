@@ -63,9 +63,16 @@ router.get('/', (_req: Request, res: Response): void => {
       <!-- 1. Authentication Card -->
       <div class="card">
         <h2>1. 🔐 Parent Authentication</h2>
-        <p style="font-size: 13px; color: var(--text-muted);">Log in as Demo Parent or enter your own JWT token to interact with the backend.</p>
-        <button class="btn btn-primary" onclick="loginDemo()">🚀 One-Click Demo Login</button>
-        <label>Or Paste Access Token (Bearer):</label>
+        <p style="font-size: 13px; color: var(--text-muted);">Quick-generate an access token without needing the Telegram Login Widget setup yet.</p>
+        <button class="btn btn-primary" onclick="loginDemo(false)">🚀 Quick Demo Login (Default)</button>
+        <div style="margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--border);">
+          <label>Or Log In As Your Own Telegram ID:</label>
+          <input type="number" id="customTelegramId" placeholder="e.g. 123456789">
+          <label>Telegram Username (optional):</label>
+          <input type="text" id="customTelegramUsername" placeholder="e.g. myusername">
+          <button class="btn btn-accent" style="margin-top: 8px;" onclick="loginDemo(true)">🔑 Generate Token For My Telegram ID</button>
+        </div>
+        <label style="margin-top: 12px;">Active Access Token (Bearer):</label>
         <input type="text" id="jwtToken" placeholder="eyJhbGciOiJIUzI1Ni..." onchange="saveToken()">
         <div id="authStatus" class="status-box">Not logged in</div>
       </div>
@@ -203,25 +210,38 @@ router.get('/', (_req: Request, res: Response): void => {
       }
     }
 
-    async function loginDemo() {
+    async function loginDemo(isCustom = false) {
       try {
-        const res = await fetch('/api/v1/auth/demo-login', { method: 'POST' });
+        const body = {};
+        if (isCustom) {
+          const tid = document.getElementById('customTelegramId').value.trim();
+          const tuser = document.getElementById('customTelegramUsername').value.trim();
+          if (!tid) return alert('Please enter your numeric Telegram ID first!');
+          body.telegramId = parseInt(tid, 10);
+          if (tuser) body.telegramUsername = tuser;
+        }
+
+        const res = await fetch('/api/v1/auth/demo-login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
         const data = await res.json();
         logResponse('POST /api/v1/auth/demo-login', data);
         if (data.accessToken) {
           token = data.accessToken;
           localStorage.setItem('koma_token', token);
           document.getElementById('jwtToken').value = token;
-          updateAuthUI(true, 'Logged in as ' + data.parent.name + ' (@' + (data.parent.telegramUsername || 'demo') + ')');
+          updateAuthUI(true, 'Logged in as ' + data.parent.name + ' (ID: ' + data.parent.telegramId + ')');
           if (data.parent.telegramId) {
             document.getElementById('devTelegramId').value = data.parent.telegramId;
           }
           checkConnectivity();
         } else {
-          alert('Demo login error: ' + (data.error || 'Check server demo mode'));
+          alert('Login error: ' + (data.error || 'Check server demo mode'));
         }
       } catch (err) {
-        alert('Network error during demo login: ' + err.message);
+        alert('Network error during login: ' + err.message);
       }
     }
 
