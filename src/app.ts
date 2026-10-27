@@ -16,6 +16,7 @@ import reminderRoutes from './routes/reminders.routes.js';
 import referenceRoutes from './routes/reference.routes.js';
 import mediaRoutes from './routes/media.routes.js';
 import docsRoutes from './routes/docs.routes.js';
+import dashboardRoutes from './routes/dashboard.routes.js';
 import { telegramBotService } from './services/telegramBotService.js';
 
 export const app: Express = express();
@@ -70,6 +71,12 @@ app.post('/api/v1/telegram/webhook', async (req: Request, res: Response) => {
     console.error('Error handling Telegram webhook:', err);
   }
   res.status(200).send({ ok: true });
+});
+
+// Interactive Developer Playground & Dashboard
+app.use('/dashboard', dashboardRoutes);
+app.get('/', (_req: Request, res: Response) => {
+  res.redirect('/dashboard');
 });
 
 // Swagger UI
