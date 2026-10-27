@@ -24,6 +24,9 @@ export interface Parent {
   id: string;
   telegramId: number;
   telegramUsername?: string | null;
+  telegramChatId?: number | null;
+  botConnected: boolean;
+  botConnectedAt?: string | null;
   name: string;
   nameKh?: string | null;
   photoUrl?: string | null;
@@ -49,6 +52,8 @@ export interface Child {
   bloodType: BloodType;
   allergies?: string | null;
   colorTheme: string;
+  ageDays: number; // Age measured in days
+  customVaccines?: any[]; // Specifically designed custom vaccine records inside child table
   createdAt: string;
   updatedAt: string;
 }
@@ -64,7 +69,8 @@ export interface ChildVaccine {
   recommendedAgeMonths: number;
   recommendedAgeLabelEn: string;
   recommendedAgeLabelKh: string;
-  dueDate: string; // YYYY-MM-DD
+  dueDate: string; // YYYY-MM-DD (Vaccination Due Date)
+  remainingTimeTillVaccinationDueDate?: number; // Measured in days
   isCompleted: boolean;
   completedDate?: string | null; // YYYY-MM-DD
   hospital?: string | null;
@@ -72,6 +78,22 @@ export interface ChildVaccine {
   notes?: string | null;
   isCustom: boolean;
   updatedAt: string;
+}
+
+export interface VaccineReminder {
+  id: string;
+  vaccineId: string;
+  childId: string;
+  parentId: string;
+  daysRemaining: number;
+  dueDate: string;
+  sentAt: string;
+  isRead: boolean;
+  readAt?: string | null;
+  telegramMessageId?: number | null;
+  channel: string;
+  metadata?: Record<string, any>;
+  createdAt: string;
 }
 
 export interface GrowthRecord {

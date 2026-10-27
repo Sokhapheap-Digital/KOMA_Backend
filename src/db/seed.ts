@@ -42,8 +42,8 @@ export async function seedDemoData() {
   if (parentRes.rows.length === 0) {
     const insertParent = await query(
       `INSERT INTO parents 
-        (telegram_id, telegram_username, name, name_kh, phone, email, address, preferred_language, photo_url)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        (telegram_id, telegram_username, telegram_chat_id, bot_connected, bot_connected_at, name, name_kh, phone, email, address, preferred_language, photo_url)
+       VALUES ($1, $2, $1, true, NOW(), $3, $4, $5, $6, $7, $8, $9)
        RETURNING id`,
       [
         827364512,
@@ -60,28 +60,35 @@ export async function seedDemoData() {
     parentId = insertParent.rows[0].id;
   } else {
     parentId = parentRes.rows[0].id;
+    await query(
+      `UPDATE parents SET bot_connected = true, telegram_chat_id = COALESCE(telegram_chat_id, telegram_id) WHERE id = $1`,
+      [parentId]
+    );
   }
 
   // Check child Dara Chan
   const childRes = await query('SELECT id FROM children WHERE parent_id = $1 AND name = $2', [parentId, 'Dara Chan']);
   if (childRes.rows.length === 0) {
+    const birthDateStr = '2025-06-15';
+    const ageDays = Math.max(0, Math.floor((Date.now() - new Date(birthDateStr).getTime()) / 86400000));
     const insertChild = await query(
       `INSERT INTO children
-        (parent_id, name, name_kh, gender, birth_date, birth_time, birth_location, blood_type, allergies, color_theme, photo_url)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        (parent_id, name, name_kh, gender, birth_date, birth_time, birth_location, blood_type, allergies, color_theme, photo_url, age_days, custom_vaccines)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, '[]'::jsonb)
        RETURNING id`,
       [
         parentId,
         'Dara Chan',
         'ចាន់ តារា',
         'male',
-        '2025-06-15',
+        birthDateStr,
         '08:30',
         'National Pediatric Hospital, Phnom Penh',
         'O+',
         'None recorded',
         '#36B37E',
         'https://images.unsplash.com/photo-1519689680058-324335c77eba?w=400&q=80',
+        ageDays,
       ]
     );
     const childId = insertChild.rows[0].id;

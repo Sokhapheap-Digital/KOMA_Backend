@@ -110,6 +110,38 @@ export async function runMigrations() {
 
     CREATE INDEX IF NOT EXISTS idx_growth_records_child_id ON growth_records(child_id);
     CREATE INDEX IF NOT EXISTS idx_growth_records_record_date ON growth_records(record_date);
+
+    -- Extended schema enhancements for Telegram bot connectivity, child age, custom vaccines, and read tracking
+    ALTER TABLE parents ADD COLUMN IF NOT EXISTS bot_connected BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE parents ADD COLUMN IF NOT EXISTS bot_connected_at TIMESTAMPTZ;
+    ALTER TABLE parents ADD COLUMN IF NOT EXISTS telegram_chat_id BIGINT;
+    ALTER TABLE parents ADD COLUMN IF NOT EXISTS last_interaction_at TIMESTAMPTZ;
+
+    ALTER TABLE children ADD COLUMN IF NOT EXISTS age_days INT NOT NULL DEFAULT 0;
+    ALTER TABLE children ADD COLUMN IF NOT EXISTS custom_vaccines JSONB DEFAULT '[]'::jsonb;
+
+    CREATE TABLE IF NOT EXISTS vaccine_reminders (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      vaccine_id UUID NOT NULL REFERENCES child_vaccines(id) ON DELETE CASCADE,
+      child_id UUID NOT NULL REFERENCES children(id) ON DELETE CASCADE,
+      parent_id UUID NOT NULL REFERENCES parents(id) ON DELETE CASCADE,
+      days_remaining INT NOT NULL,
+      due_date DATE NOT NULL,
+      sent_date DATE NOT NULL DEFAULT CURRENT_DATE,
+      sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      is_read BOOLEAN NOT NULL DEFAULT FALSE,
+      read_at TIMESTAMPTZ,
+      telegram_message_id BIGINT,
+      channel VARCHAR(50) NOT NULL DEFAULT 'telegram',
+      metadata JSONB DEFAULT '{}'::jsonb,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_reminders_vaccine_id ON vaccine_reminders(vaccine_id);
+    CREATE INDEX IF NOT EXISTS idx_reminders_parent_id ON vaccine_reminders(parent_id);
+    CREATE INDEX IF NOT EXISTS idx_reminders_child_id ON vaccine_reminders(child_id);
+    CREATE INDEX IF NOT EXISTS idx_reminders_is_read ON vaccine_reminders(is_read);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_reminders_unique_send ON vaccine_reminders(vaccine_id, days_remaining, sent_date);
   `);
 
   console.log('✅ KOMA database migrations completed successfully.');

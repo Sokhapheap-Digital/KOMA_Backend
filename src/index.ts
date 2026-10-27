@@ -4,6 +4,7 @@ import { pool } from './db/index.js';
 import { runMigrations } from './db/migrate.js';
 import { seedVaccineTemplates, seedDemoData } from './db/seed.js';
 import { startCronWorker } from './services/cronWorker.js';
+import { telegramBotService } from './services/telegramBotService.js';
 
 async function bootstrap() {
   try {
@@ -21,7 +22,10 @@ async function bootstrap() {
     // 3. Start automated reminder and birthday cron worker
     startCronWorker();
 
-    // 4. Start HTTP Server
+    // 4. Start Telegram Bot polling update listener
+    telegramBotService.startPolling();
+
+    // 5. Start HTTP Server
     const server = app.listen(env.PORT, () => {
       console.log(`✨ KOMA RESTful API running on http://localhost:${env.PORT}`);
       console.log(`🩺 Health check available at http://localhost:${env.PORT}/health`);
@@ -30,6 +34,7 @@ async function bootstrap() {
     // Graceful shutdown
     const shutdown = async () => {
       console.log('\n🛑 Shutting down KOMA Backend gracefully...');
+      telegramBotService.stopPolling();
       server.close(async () => {
         await pool.end();
         console.log('💤 PostgreSQL connection pool closed. Server terminated.');

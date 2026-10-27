@@ -83,6 +83,7 @@ router.post(
         address: parent.address || '',
         telegramId: Number(parent.telegram_id),
         telegramUsername: parent.telegram_username || '',
+        botConnected: Boolean(parent.bot_connected),
         preferredLanguage: parent.preferred_language || 'kh',
       },
     });
@@ -206,6 +207,7 @@ router.post('/demo-login', async (req: Request, res: Response): Promise<void> =>
       address: parent.address || '',
       telegramId: Number(parent.telegram_id),
       telegramUsername: parent.telegram_username || '',
+      botConnected: Boolean(parent.bot_connected),
       preferredLanguage: parent.preferred_language || 'kh',
     },
   });

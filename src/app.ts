@@ -16,6 +16,7 @@ import reminderRoutes from './routes/reminders.routes.js';
 import referenceRoutes from './routes/reference.routes.js';
 import mediaRoutes from './routes/media.routes.js';
 import docsRoutes from './routes/docs.routes.js';
+import { telegramBotService } from './services/telegramBotService.js';
 
 export const app: Express = express();
 
@@ -60,6 +61,16 @@ app.use('/api/v1/children/:childId/growth', growthRoutes);
 app.use('/api/v1/reminders', reminderRoutes);
 app.use('/api/v1/reference', referenceRoutes);
 app.use('/api/v1/media', mediaRoutes);
+
+// Telegram Bot Webhook endpoint
+app.post('/api/v1/telegram/webhook', async (req: Request, res: Response) => {
+  try {
+    await telegramBotService.handleUpdate(req.body);
+  } catch (err) {
+    console.error('Error handling Telegram webhook:', err);
+  }
+  res.status(200).send({ ok: true });
+});
 
 // Swagger UI
 app.use('/api-docs', docsRoutes);

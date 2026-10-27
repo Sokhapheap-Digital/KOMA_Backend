@@ -1,26 +1,40 @@
 import { query } from '../db/index.js';
 import { calculateDueDate } from '../data/cambodiaVaccineSchedule.js';
+import { convertInputToAgeDaysAndBirthDate, calculateRemainingDaysTillDueDate, FlexibleAgeInput } from '../utils/ageCalculator.js';
 
-export interface CreateChildInput {
+export interface CreateCustomVaccineInput {
+  nameEn: string;
+  nameKh?: string;
+  category?: string;
+  doseNumber?: number;
+  totalDoses?: number;
+  dueDate: string; // YYYY-MM-DD
+  isCompleted?: boolean;
+  completedDate?: string;
+  hospital?: string;
+  lotNumber?: string;
+  notes?: string;
+}
+
+export interface CreateChildInput extends FlexibleAgeInput {
   name: string;
   nameKh?: string;
   gender: 'male' | 'female';
   photoUrl?: string;
-  birthDate: string; // YYYY-MM-DD
   birthTime?: string; // HH:mm
   birthLocation: string;
   bloodType?: string;
   allergies?: string;
   colorTheme?: string;
   hasReceivedBirthVaccines?: boolean;
+  customVaccines?: CreateCustomVaccineInput[];
 }
 
-export interface UpdateChildInput {
+export interface UpdateChildInput extends FlexibleAgeInput {
   name?: string;
   nameKh?: string;
   gender?: 'male' | 'female';
   photoUrl?: string;
-  birthDate?: string;
   birthTime?: string;
   birthLocation?: string;
   bloodType?: string;
@@ -73,6 +87,7 @@ export class ChildService {
         nameEn: nextDueRes.rows[0].name_en,
         nameKh: nextDueRes.rows[0].name_kh,
         dueDate: nextDueRes.rows[0].due_date.toISOString().split('T')[0],
+        remainingTimeTillVaccinationDueDate: calculateRemainingDaysTillDueDate(nextDueRes.rows[0].due_date),
       } : null;
 
       // Latest growth record
@@ -91,18 +106,24 @@ export class ChildService {
         date: latestGrowthRes.rows[0].record_date.toISOString().split('T')[0],
       } : null;
 
+      const birthDateStr = row.birth_date.toISOString().split('T')[0];
+      const dynamicAgeDays = Math.max(0, Math.floor((Date.now() - new Date(birthDateStr).getTime()) / (1000 * 60 * 60 * 24)));
+
       children.push({
         id: row.id,
+        parentId: row.parent_id,
         name: row.name,
         nameKh: row.name_kh || '',
         gender: row.gender,
         photoUrl: row.photo_url || '',
-        birthDate: row.birth_date.toISOString().split('T')[0],
+        birthDate: birthDateStr,
         birthTime: row.birth_time || '',
         birthLocation: row.birth_location,
         bloodType: row.blood_type || 'Unknown',
         allergies: row.allergies || 'None recorded',
         colorTheme: row.color_theme || '#36B37E',
+        ageDays: dynamicAgeDays,
+        customVaccines: row.custom_vaccines || [],
         stats: {
           completedVaccines,
           totalVaccines,
@@ -127,30 +148,34 @@ export class ChildService {
 
     const row = childRes.rows[0];
 
-    // Fetch full vaccines
+    // Fetch full vaccines (predefined + custom)
     const vaccinesRes = await query(
       `SELECT * FROM child_vaccines WHERE child_id = $1 ORDER BY due_date ASC, dose_number ASC`,
       [childId]
     );
 
-    const vaccines = vaccinesRes.rows.map((v) => ({
-      id: v.id,
-      category: v.category,
-      nameEn: v.name_en,
-      nameKh: v.name_kh,
-      doseNumber: v.dose_number,
-      totalDoses: v.total_doses,
-      recommendedAgeMonths: parseFloat(v.recommended_age_months),
-      recommendedAgeLabelEn: v.recommended_age_label_en,
-      recommendedAgeLabelKh: v.recommended_age_label_kh,
-      dueDate: v.due_date.toISOString().split('T')[0],
-      isCompleted: v.is_completed,
-      completedDate: v.completed_date ? v.completed_date.toISOString().split('T')[0] : null,
-      hospital: v.hospital || null,
-      lotNumber: v.lot_number || null,
-      notes: v.notes || null,
-      isCustom: v.is_custom,
-    }));
+    const vaccines = vaccinesRes.rows.map((v) => {
+      const dueDateStr = v.due_date.toISOString().split('T')[0];
+      return {
+        id: v.id,
+        category: v.category,
+        nameEn: v.name_en,
+        nameKh: v.name_kh,
+        doseNumber: v.dose_number,
+        totalDoses: v.total_doses,
+        recommendedAgeMonths: parseFloat(v.recommended_age_months),
+        recommendedAgeLabelEn: v.recommended_age_label_en,
+        recommendedAgeLabelKh: v.recommended_age_label_kh,
+        dueDate: dueDateStr,
+        remainingTimeTillVaccinationDueDate: calculateRemainingDaysTillDueDate(v.due_date),
+        isCompleted: v.is_completed,
+        completedDate: v.completed_date ? v.completed_date.toISOString().split('T')[0] : null,
+        hospital: v.hospital || null,
+        lotNumber: v.lot_number || null,
+        notes: v.notes || null,
+        isCustom: v.is_custom,
+      };
+    });
 
     // Fetch growth records
     const growthRes = await query(
@@ -168,28 +193,47 @@ export class ChildService {
       notes: g.notes || null,
     }));
 
+    const birthDateStr = row.birth_date.toISOString().split('T')[0];
+    const dynamicAgeDays = Math.max(0, Math.floor((Date.now() - new Date(birthDateStr).getTime()) / (1000 * 60 * 60 * 24)));
+
     return {
       id: row.id,
+      parentId: row.parent_id,
       name: row.name,
       nameKh: row.name_kh || '',
       gender: row.gender,
       photoUrl: row.photo_url || '',
-      birthDate: row.birth_date.toISOString().split('T')[0],
+      birthDate: birthDateStr,
       birthTime: row.birth_time || '',
       birthLocation: row.birth_location,
       bloodType: row.blood_type || 'Unknown',
       allergies: row.allergies || 'None recorded',
       colorTheme: row.color_theme || '#36B37E',
+      ageDays: dynamicAgeDays,
+      customVaccines: row.custom_vaccines || [],
       vaccines,
       growthRecords,
     };
   }
 
   async createChild(parentId: string, input: CreateChildInput) {
+    // 1. Convert user age input (in days, months, years, or birthDate) to days & ISO birthDate
+    const { ageDays, birthDate } = convertInputToAgeDaysAndBirthDate({
+      birthDate: input.birthDate,
+      ageDays: input.ageDays,
+      ageMonths: input.ageMonths,
+      ageYears: input.ageYears,
+      ageInput: input.ageInput,
+      ageText: input.ageText,
+    });
+
+    const initialCustomVaccines = input.customVaccines || [];
+
+    // 2. Insert into children table (Telegram Child Entry)
     const insertChild = await query(
       `INSERT INTO children
-        (parent_id, name, name_kh, gender, photo_url, birth_date, birth_time, birth_location, blood_type, allergies, color_theme)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        (parent_id, name, name_kh, gender, photo_url, birth_date, birth_time, birth_location, blood_type, allergies, color_theme, age_days, custom_vaccines)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
        RETURNING *`,
       [
         parentId,
@@ -197,33 +241,35 @@ export class ChildService {
         input.nameKh || null,
         input.gender,
         input.photoUrl || null,
-        input.birthDate,
+        birthDate,
         input.birthTime || null,
         input.birthLocation,
         input.bloodType || 'Unknown',
         input.allergies || 'None recorded',
         input.colorTheme || '#36B37E',
+        ageDays,
+        JSON.stringify(initialCustomVaccines),
       ]
     );
 
     const child = insertChild.rows[0];
 
-    // Seed vaccines from vaccine_templates
+    // 3. Seed predefined vaccines from vaccine_templates
     const templatesRes = await query(`SELECT * FROM vaccine_templates ORDER BY offset_days ASC`);
     for (const tpl of templatesRes.rows) {
-      const dueDate = calculateDueDate(input.birthDate, tpl.offset_days);
+      const dueDate = calculateDueDate(birthDate, tpl.offset_days);
 
       // Auto-complete birth vaccines if flagged
       const isBirthVaccine = tpl.offset_days === 0;
       const isCompleted = Boolean(input.hasReceivedBirthVaccines && isBirthVaccine);
-      const completedDate = isCompleted ? input.birthDate : null;
+      const completedDate = isCompleted ? birthDate : null;
       const hospital = isCompleted ? input.birthLocation : null;
       const notes = isCompleted ? 'Administered at birth' : null;
 
       await query(
         `INSERT INTO child_vaccines
-          (child_id, category, name_en, name_kh, dose_number, total_doses, recommended_age_months, recommended_age_label_en, recommended_age_label_kh, due_date, is_completed, completed_date, hospital, notes)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+          (child_id, category, name_en, name_kh, dose_number, total_doses, recommended_age_months, recommended_age_label_en, recommended_age_label_kh, due_date, is_completed, completed_date, hospital, notes, is_custom)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, false)`,
         [
           child.id,
           tpl.category,
@@ -239,6 +285,32 @@ export class ChildService {
           completedDate,
           hospital,
           notes,
+        ]
+      );
+    }
+
+    // 4. If initial custom vaccines were provided, insert them into child_vaccines as well
+    for (const customVax of initialCustomVaccines) {
+      await query(
+        `INSERT INTO child_vaccines
+          (child_id, category, name_en, name_kh, dose_number, total_doses, recommended_age_months, recommended_age_label_en, recommended_age_label_kh, due_date, is_completed, completed_date, hospital, lot_number, notes, is_custom)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, true)`,
+        [
+          child.id,
+          customVax.category || 'OTHER',
+          customVax.nameEn,
+          customVax.nameKh || customVax.nameEn,
+          customVax.doseNumber || 1,
+          customVax.totalDoses || 1,
+          0,
+          'Custom Vaccine',
+          'វ៉ាក់សាំងបន្ថែម',
+          customVax.dueDate,
+          customVax.isCompleted || false,
+          customVax.completedDate || null,
+          customVax.hospital || null,
+          customVax.lotNumber || null,
+          customVax.notes || null,
         ]
       );
     }
@@ -267,10 +339,23 @@ export class ChildService {
       fields.push(`photo_url = $${idx++}`);
       values.push(input.photoUrl);
     }
-    if (input.birthDate !== undefined) {
+
+    // Handle age updates (either birthDate or ageDays / ageMonths / ageYears / ageInput)
+    if (input.birthDate || input.ageDays !== undefined || input.ageMonths !== undefined || input.ageYears !== undefined || input.ageInput || input.ageText) {
+      const { ageDays, birthDate } = convertInputToAgeDaysAndBirthDate({
+        birthDate: input.birthDate,
+        ageDays: input.ageDays,
+        ageMonths: input.ageMonths,
+        ageYears: input.ageYears,
+        ageInput: input.ageInput,
+        ageText: input.ageText,
+      });
       fields.push(`birth_date = $${idx++}`);
-      values.push(input.birthDate);
+      values.push(birthDate);
+      fields.push(`age_days = $${idx++}`);
+      values.push(ageDays);
     }
+
     if (input.birthTime !== undefined) {
       fields.push(`birth_time = $${idx++}`);
       values.push(input.birthTime);

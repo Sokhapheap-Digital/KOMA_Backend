@@ -13,6 +13,10 @@ const completeVaccineSchema = z.object({
   notes: z.string().max(500).optional(),
 });
 
+const updateDueDateSchema = z.object({
+  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'dueDate must be YYYY-MM-DD'),
+});
+
 const addCustomVaccineSchema = z.object({
   nameEn: z.string().min(1).max(100),
   nameKh: z.string().max(100).optional(),
@@ -68,6 +72,43 @@ router.put('/:vaccineId/uncomplete', authenticate, async (req: Request, res: Res
   }
   res.status(200).json(updated);
 });
+
+// Modify or set own Vaccination Due Date (Parent custom schedule control)
+router.patch(
+  '/:vaccineId/due-date',
+  authenticate,
+  validateBody(updateDueDateSchema),
+  async (req: Request, res: Response): Promise<void> => {
+    const parentId = req.user!.id;
+    const { childId, vaccineId } = req.params;
+    const { dueDate } = req.body;
+
+    const updated = await vaccineService.updateVaccineDueDate(parentId, childId, vaccineId, dueDate);
+    if (!updated) {
+      res.status(404).json({ error: 'Vaccine record or child not found.' });
+      return;
+    }
+    res.status(200).json(updated);
+  }
+);
+
+router.put(
+  '/:vaccineId/due-date',
+  authenticate,
+  validateBody(updateDueDateSchema),
+  async (req: Request, res: Response): Promise<void> => {
+    const parentId = req.user!.id;
+    const { childId, vaccineId } = req.params;
+    const { dueDate } = req.body;
+
+    const updated = await vaccineService.updateVaccineDueDate(parentId, childId, vaccineId, dueDate);
+    if (!updated) {
+      res.status(404).json({ error: 'Vaccine record or child not found.' });
+      return;
+    }
+    res.status(200).json(updated);
+  }
+);
 
 router.post(
   '/custom',
