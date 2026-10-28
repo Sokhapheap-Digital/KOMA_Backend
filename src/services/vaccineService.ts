@@ -1,5 +1,5 @@
 import { query } from '../db/index.js';
-import { calculateRemainingDaysTillDueDate } from '../utils/ageCalculator.js';
+import { mapVaccineRow, toCustomVaccineMirrorItem } from './mappers.js';
 
 export interface CompleteVaccineInput {
   completedDate: string; // YYYY-MM-DD
@@ -42,34 +42,13 @@ export class VaccineService {
     }
 
     const res = await query(
-      `SELECT * FROM child_vaccines 
+      `SELECT * FROM child_vaccines
        WHERE child_id = $1 ${filterClause}
        ORDER BY due_date ASC, dose_number ASC`,
       [childId]
     );
 
-    return res.rows.map((v) => {
-      const dueDateStr = v.due_date.toISOString().split('T')[0];
-      return {
-        id: v.id,
-        category: v.category,
-        nameEn: v.name_en,
-        nameKh: v.name_kh,
-        doseNumber: v.dose_number,
-        totalDoses: v.total_doses,
-        recommendedAgeMonths: parseFloat(v.recommended_age_months),
-        recommendedAgeLabelEn: v.recommended_age_label_en,
-        recommendedAgeLabelKh: v.recommended_age_label_kh,
-        dueDate: dueDateStr,
-        remainingTimeTillVaccinationDueDate: calculateRemainingDaysTillDueDate(v.due_date),
-        isCompleted: v.is_completed,
-        completedDate: v.completed_date ? v.completed_date.toISOString().split('T')[0] : null,
-        hospital: v.hospital || null,
-        lotNumber: v.lot_number || null,
-        notes: v.notes || null,
-        isCustom: v.is_custom,
-      };
-    });
+    return res.rows.map(mapVaccineRow);
   }
 
   /**
@@ -103,8 +82,8 @@ export class VaccineService {
          SET custom_vaccines = (
            SELECT COALESCE(
              jsonb_agg(
-               CASE 
-                 WHEN item->>'id' = $1 OR item->>'nameEn' = $2 
+               CASE
+                 WHEN item->>'id' = $1 OR (item->>'id' IS NULL AND item->>'nameEn' = $2)
                  THEN jsonb_set(item, '{dueDate}', to_jsonb($3::text))
                  ELSE item
                END
@@ -118,23 +97,7 @@ export class VaccineService {
       );
     }
 
-    const dueDateStr = v.due_date.toISOString().split('T')[0];
-    return {
-      id: v.id,
-      category: v.category,
-      nameEn: v.name_en,
-      nameKh: v.name_kh,
-      doseNumber: v.dose_number,
-      totalDoses: v.total_doses,
-      dueDate: dueDateStr,
-      remainingTimeTillVaccinationDueDate: calculateRemainingDaysTillDueDate(v.due_date),
-      isCompleted: v.is_completed,
-      completedDate: v.completed_date ? v.completed_date.toISOString().split('T')[0] : null,
-      hospital: v.hospital,
-      lotNumber: v.lot_number,
-      notes: v.notes,
-      isCustom: v.is_custom,
-    };
+    return mapVaccineRow(v);
   }
 
   async completeVaccine(parentId: string, childId: string, vaccineId: string, input: CompleteVaccineInput) {
@@ -142,7 +105,7 @@ export class VaccineService {
     if (!isOwner) return null;
 
     const res = await query(
-      `UPDATE child_vaccines 
+      `UPDATE child_vaccines
        SET is_completed = true,
            completed_date = $1,
            hospital = $2,
@@ -162,24 +125,7 @@ export class VaccineService {
     );
 
     if (res.rows.length === 0) return null;
-    const v = res.rows[0];
-    const dueDateStr = v.due_date.toISOString().split('T')[0];
-    return {
-      id: v.id,
-      category: v.category,
-      nameEn: v.name_en,
-      nameKh: v.name_kh,
-      doseNumber: v.dose_number,
-      totalDoses: v.total_doses,
-      dueDate: dueDateStr,
-      remainingTimeTillVaccinationDueDate: calculateRemainingDaysTillDueDate(v.due_date),
-      isCompleted: v.is_completed,
-      completedDate: v.completed_date ? v.completed_date.toISOString().split('T')[0] : null,
-      hospital: v.hospital,
-      lotNumber: v.lot_number,
-      notes: v.notes,
-      isCustom: v.is_custom,
-    };
+    return mapVaccineRow(res.rows[0]);
   }
 
   async uncompleteVaccine(parentId: string, childId: string, vaccineId: string) {
@@ -187,7 +133,7 @@ export class VaccineService {
     if (!isOwner) return null;
 
     const res = await query(
-      `UPDATE child_vaccines 
+      `UPDATE child_vaccines
        SET is_completed = false,
            completed_date = NULL,
            hospital = NULL,
@@ -200,22 +146,7 @@ export class VaccineService {
     );
 
     if (res.rows.length === 0) return null;
-    const v = res.rows[0];
-    const dueDateStr = v.due_date.toISOString().split('T')[0];
-    return {
-      id: v.id,
-      category: v.category,
-      nameEn: v.name_en,
-      nameKh: v.name_kh,
-      dueDate: dueDateStr,
-      remainingTimeTillVaccinationDueDate: calculateRemainingDaysTillDueDate(v.due_date),
-      isCompleted: false,
-      completedDate: null,
-      hospital: null,
-      lotNumber: null,
-      notes: null,
-      isCustom: v.is_custom,
-    };
+    return mapVaccineRow(res.rows[0]);
   }
 
   async addCustomVaccine(parentId: string, childId: string, input: AddCustomVaccineInput) {
@@ -249,64 +180,33 @@ export class VaccineService {
 
     const v = res.rows[0];
 
-    // 2. Sync specifically designed custom_vaccines column in children table
-    const customItem = {
-      id: v.id,
-      nameEn: v.name_en,
-      nameKh: v.name_kh,
-      category: v.category,
-      doseNumber: v.dose_number,
-      totalDoses: v.total_doses,
-      dueDate: input.dueDate,
-      isCompleted: v.is_completed,
-      completedDate: input.completedDate || null,
-      hospital: input.hospital || null,
-      lotNumber: input.lotNumber || null,
-      notes: input.notes || null,
-    };
-
+    // 2. Sync the custom_vaccines JSONB mirror on the children table
     await query(
       `UPDATE children
        SET custom_vaccines = COALESCE(custom_vaccines, '[]'::jsonb) || $1::jsonb,
            updated_at = NOW()
        WHERE id = $2 AND parent_id = $3`,
-      [JSON.stringify([customItem]), childId, parentId]
+      [JSON.stringify([toCustomVaccineMirrorItem(v)]), childId, parentId]
     );
 
-    const dueDateStr = v.due_date.toISOString().split('T')[0];
-    return {
-      id: v.id,
-      category: v.category,
-      nameEn: v.name_en,
-      nameKh: v.name_kh,
-      doseNumber: v.dose_number,
-      totalDoses: v.total_doses,
-      dueDate: dueDateStr,
-      remainingTimeTillVaccinationDueDate: calculateRemainingDaysTillDueDate(v.due_date),
-      isCompleted: v.is_completed,
-      completedDate: v.completed_date ? v.completed_date.toISOString().split('T')[0] : null,
-      hospital: v.hospital,
-      lotNumber: v.lot_number,
-      notes: v.notes,
-      isCustom: true,
-    };
+    return mapVaccineRow(v);
   }
 
-  async deleteCustomVaccine(parentId: string, childId: string, vaccineId: string): Promise<{ success: boolean; error?: string }> {
+  async deleteCustomVaccine(parentId: string, childId: string, vaccineId: string): Promise<{ success: boolean; status?: number; error?: string }> {
     const isOwner = await this.verifyChildOwnership(parentId, childId);
-    if (!isOwner) return { success: false, error: 'Child not found' };
+    if (!isOwner) return { success: false, status: 404, error: 'Child not found' };
 
     const checkRes = await query('SELECT is_custom, name_en FROM child_vaccines WHERE id = $1 AND child_id = $2', [vaccineId, childId]);
-    if (checkRes.rows.length === 0) return { success: false, error: 'Vaccine dose not found' };
+    if (checkRes.rows.length === 0) return { success: false, status: 404, error: 'Vaccine dose not found' };
 
     if (!checkRes.rows[0].is_custom) {
-      return { success: false, error: 'Standard Cambodian MOH schedule doses cannot be deleted. You can mark them as uncompleted.' };
+      return { success: false, status: 400, error: 'Standard Cambodian MOH schedule doses cannot be deleted. You can mark them as uncompleted.' };
     }
 
     // Remove from child_vaccines
     await query('DELETE FROM child_vaccines WHERE id = $1 AND child_id = $2', [vaccineId, childId]);
 
-    // Remove from children.custom_vaccines JSONB array
+    // Remove only this dose from the JSONB mirror (legacy items without an id are matched by name)
     await query(
       `UPDATE children
        SET custom_vaccines = (
@@ -315,7 +215,8 @@ export class VaccineService {
            '[]'::jsonb
          )
          FROM jsonb_array_elements(COALESCE(custom_vaccines, '[]'::jsonb)) as item
-         WHERE item->>'id' != $1 AND item->>'nameEn' != $2
+         WHERE COALESCE(item->>'id', '') <> $1
+           AND NOT (item->>'id' IS NULL AND item->>'nameEn' IS NOT DISTINCT FROM $2)
        )
        WHERE id = $3 AND parent_id = $4`,
       [vaccineId, checkRes.rows[0].name_en, childId, parentId]

@@ -4,6 +4,8 @@ import bcrypt from 'bcrypt';
 import { query } from '../db/index.js';
 import { authenticate } from '../middlewares/auth.js';
 import { validateBody } from '../middlewares/validate.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
+import { photoUrlSchema } from '../utils/validation.js';
 
 const router = Router();
 
@@ -13,7 +15,7 @@ const updateProfileSchema = z.object({
   phone: z.string().max(20).optional(),
   email: z.string().email().or(z.literal('')).optional(),
   address: z.string().max(255).optional(),
-  photoUrl: z.string().url().or(z.literal('')).optional(),
+  photoUrl: photoUrlSchema,
   preferredLanguage: z.enum(['en', 'kh']).optional(),
 });
 
@@ -26,17 +28,8 @@ const verifyPinSchema = z.object({
   pin: z.string().regex(/^\d{4,6}$/, 'PIN must be between 4 and 6 digits'),
 });
 
-router.get('/profile', authenticate, async (req: Request, res: Response): Promise<void> => {
-  const parentId = req.user!.id;
-  const result = await query(`SELECT * FROM parents WHERE id = $1`, [parentId]);
-
-  if (result.rows.length === 0) {
-    res.status(404).json({ error: 'Parent profile not found.' });
-    return;
-  }
-
-  const p = result.rows[0];
-  res.status(200).json({
+function mapParentProfile(p: any) {
+  return {
     id: p.id,
     name: p.name,
     nameKh: p.name_kh || '',
@@ -52,14 +45,26 @@ router.get('/profile', authenticate, async (req: Request, res: Response): Promis
     preferredLanguage: p.preferred_language || 'kh',
     hasAppPin: Boolean(p.app_pin_hash),
     createdAt: p.created_at.toISOString(),
-  });
-});
+  };
+}
+
+router.get('/profile', authenticate, asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  const parentId = req.user!.id;
+  const result = await query(`SELECT * FROM parents WHERE id = $1`, [parentId]);
+
+  if (result.rows.length === 0) {
+    res.status(404).json({ error: 'Parent profile not found.' });
+    return;
+  }
+
+  res.status(200).json(mapParentProfile(result.rows[0]));
+}));
 
 router.put(
   '/profile',
   authenticate,
   validateBody(updateProfileSchema),
-  async (req: Request, res: Response): Promise<void> => {
+  asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const parentId = req.user!.id;
     const body = req.body;
 
@@ -109,28 +114,19 @@ router.put(
       values
     );
 
-    const p = updateRes.rows[0];
-    res.status(200).json({
-      id: p.id,
-      name: p.name,
-      nameKh: p.name_kh || '',
-      photoUrl: p.photo_url || '',
-      phone: p.phone || '',
-      email: p.email || '',
-      address: p.address || '',
-      telegramId: Number(p.telegram_id),
-      telegramUsername: p.telegram_username || '',
-      preferredLanguage: p.preferred_language || 'kh',
-      hasAppPin: Boolean(p.app_pin_hash),
-    });
-  }
+    if (updateRes.rows.length === 0) {
+      res.status(404).json({ error: 'Parent profile not found.' });
+      return;
+    }
+    res.status(200).json(mapParentProfile(updateRes.rows[0]));
+  })
 );
 
 router.put(
   '/pin',
   authenticate,
   validateBody(updatePinSchema),
-  async (req: Request, res: Response): Promise<void> => {
+  asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const parentId = req.user!.id;
     const { currentPin, newPin } = req.body;
 
@@ -153,14 +149,14 @@ router.put(
     await query(`UPDATE parents SET app_pin_hash = $1, updated_at = NOW() WHERE id = $2`, [newHash, parentId]);
 
     res.status(200).json({ success: true, message: 'App lock PIN updated successfully.' });
-  }
+  })
 );
 
 router.post(
   '/pin/verify',
   authenticate,
   validateBody(verifyPinSchema),
-  async (req: Request, res: Response): Promise<void> => {
+  asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const parentId = req.user!.id;
     const { pin } = req.body;
 
@@ -179,7 +175,7 @@ router.post(
     }
 
     res.status(200).json({ valid: true });
-  }
+  })
 );
 
 export default router;

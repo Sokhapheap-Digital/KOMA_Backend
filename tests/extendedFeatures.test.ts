@@ -7,14 +7,16 @@ import {
 } from '../src/utils/ageCalculator.js';
 import { telegramBotService } from '../src/services/telegramBotService.js';
 
+/** Local calendar date N days from today as YYYY-MM-DD (toISOString would give the UTC date). */
+function localDatePlusDays(days: number): string {
+  const now = new Date();
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 describe('1. Flexible Child Age Conversion (Measured in Days)', () => {
   it('should calculate age in days from a birthDate string', () => {
-    // 30 days ago
-    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const yyyy = thirtyDaysAgo.getFullYear();
-    const mm = String(thirtyDaysAgo.getMonth() + 1).padStart(2, '0');
-    const dd = String(thirtyDaysAgo.getDate()).padStart(2, '0');
-    const birthDateStr = `${yyyy}-${mm}-${dd}`;
+    const birthDateStr = localDatePlusDays(-30);
 
     const res = convertInputToAgeDaysAndBirthDate({ birthDate: birthDateStr });
     assert.equal(res.ageDays, 30);
@@ -27,11 +29,7 @@ describe('1. Flexible Child Age Conversion (Measured in Days)', () => {
     assert.match(res.birthDate, /^\d{4}-\d{2}-\d{2}$/);
 
     // Verify derived birthDate is 45 days in the past
-    const birthTime = new Date(res.birthDate).getTime();
-    const now = new Date();
-    now.setHours(0, 0, 0, 0);
-    const expectedDays = Math.round((now.getTime() - birthTime) / (1000 * 60 * 60 * 24));
-    assert.equal(expectedDays, 45);
+    assert.equal(res.birthDate, localDatePlusDays(-45));
   });
 
   it('should convert user input age in months (ageMonths) to days', () => {
@@ -67,32 +65,24 @@ describe('1. Flexible Child Age Conversion (Measured in Days)', () => {
 
 describe('2. Remaining Time Till Vaccination Due Date (Measured in Days)', () => {
   it('should calculate exactly 7 days remaining when due date is 7 days from today', () => {
-    const target = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-    const dueDateStr = target.toISOString().split('T')[0];
-
-    const remaining = calculateRemainingDaysTillDueDate(dueDateStr);
+    const remaining = calculateRemainingDaysTillDueDate(localDatePlusDays(7));
     assert.equal(remaining, 7);
   });
 
   it('should calculate remaining time for each day countdown from 7 to 0 days', () => {
     for (let days = 7; days >= 0; days--) {
-      const target = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
-      const dueDateStr = target.toISOString().split('T')[0];
-      const remaining = calculateRemainingDaysTillDueDate(dueDateStr);
+      const remaining = calculateRemainingDaysTillDueDate(localDatePlusDays(days));
       assert.equal(remaining, days);
     }
   });
 
   it('should return 0 days when due date is today', () => {
-    const todayStr = new Date().toISOString().split('T')[0];
-    const remaining = calculateRemainingDaysTillDueDate(todayStr);
+    const remaining = calculateRemainingDaysTillDueDate(localDatePlusDays(0));
     assert.equal(remaining, 0);
   });
 
   it('should return negative days for overdue vaccines', () => {
-    const overdue = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
-    const dueDateStr = overdue.toISOString().split('T')[0];
-    const remaining = calculateRemainingDaysTillDueDate(dueDateStr);
+    const remaining = calculateRemainingDaysTillDueDate(localDatePlusDays(-3));
     assert.equal(remaining, -3);
   });
 });
@@ -121,7 +111,7 @@ describe('3. Telegram Bot Reminder & Read Function (Mark as Seen)', () => {
       telegramId: 827364512,
       childName: 'Sophea Chan',
       vaccineName: 'Measles-Rubella (MR 1)',
-      dueDate: new Date().toISOString().split('T')[0],
+      dueDate: localDatePlusDays(0),
       daysRemaining: 0,
       reminderId,
       language: 'en',

@@ -1,6 +1,5 @@
 import { Router, Request, Response } from 'express';
 import multer from 'multer';
-import path from 'node:path';
 import fs from 'node:fs';
 import { v4 as uuidv4 } from 'uuid';
 import { env } from '../config/env.js';
@@ -13,13 +12,20 @@ if (!fs.existsSync(env.UPLOAD_DIR)) {
   fs.mkdirSync(env.UPLOAD_DIR, { recursive: true });
 }
 
+// The extension comes from the validated MIME type, never from the client's filename, so an
+// upload can't be served back from /uploads as HTML or script.
+const EXTENSION_BY_MIME: Record<string, string> = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+};
+
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => {
     cb(null, env.UPLOAD_DIR);
   },
   filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    cb(null, `${uuidv4()}${ext}`);
+    cb(null, `${uuidv4()}${EXTENSION_BY_MIME[file.mimetype] || ''}`);
   },
 });
 
@@ -27,11 +33,10 @@ const upload = multer({
   storage,
   limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
   fileFilter: (_req, file, cb) => {
-    const allowed = ['image/jpeg', 'image/png', 'image/webp'];
-    if (allowed.includes(file.mimetype)) {
+    if (EXTENSION_BY_MIME[file.mimetype]) {
       cb(null, true);
     } else {
-      cb(new Error('Invalid file type. Only JPEG, PNG, and WebP images are allowed.'));
+      cb(Object.assign(new Error('Invalid file type. Only JPEG, PNG, and WebP images are allowed.'), { statusCode: 400 }));
     }
   },
 });

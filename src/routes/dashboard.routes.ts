@@ -2,7 +2,23 @@ import { Router, Request, Response } from 'express';
 
 const router = Router();
 
+// This page is self-contained with an inline script and onclick handlers, which helmet's
+// default policy (script-src 'self'; script-src-attr 'none') blocks.
+const DASHBOARD_CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "script-src-attr 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "connect-src 'self'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+  "object-src 'none'",
+].join('; ');
+
 router.get('/', (_req: Request, res: Response): void => {
+  res.setHeader('Content-Security-Policy', DASHBOARD_CSP);
   res.status(200).send(`
 <!DOCTYPE html>
 <html lang="en">
@@ -178,10 +194,13 @@ router.get('/', (_req: Request, res: Response): void => {
       updateAuthUI(true, 'Token restored from localStorage');
     }
 
-    // Set default due dates
+    // Set default due dates (local calendar dates, not UTC)
+    function localISO(d) {
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
     const today = new Date();
-    const todayStr = today.toISOString().split('T')[0];
-    const sevenDaysLater = new Date(today.getTime() + 7 * 86400000).toISOString().split('T')[0];
+    const todayStr = localISO(today);
+    const sevenDaysLater = localISO(new Date(today.getFullYear(), today.getMonth(), today.getDate() + 7));
     document.getElementById('customVaccineDueDate').value = sevenDaysLater;
     document.getElementById('devDueDate').value = todayStr;
 
@@ -273,9 +292,10 @@ router.get('/', (_req: Request, res: Response): void => {
 
       const body = {
         name,
-        ageInput,
+        ageText: ageInput,
         gender: 'female',
-        customVaccines: customName ? [{ name: customName, dueDate: customDate }] : []
+        birthLocation: 'Dashboard Test Hospital',
+        customVaccines: customName && customDate ? [{ nameEn: customName, dueDate: customDate }] : []
       };
 
       try {
@@ -290,9 +310,9 @@ router.get('/', (_req: Request, res: Response): void => {
         const data = await res.json();
         logResponse('POST /api/v1/children', data);
         const el = document.getElementById('childResult');
-        if (data.child) {
-          el.innerHTML = '<b style="color: #15803d;">✅ Child Created!</b><br>ID: ' + data.child.id + '<br>Calculated Age: <b>' + data.child.ageDays + ' days</b><br>Vaccines attached: ' + (data.vaccines ? data.vaccines.length : 'Yes');
-          document.getElementById('devChildName').value = data.child.name;
+        if (res.ok && data.id) {
+          el.innerHTML = '<b style="color: #15803d;">✅ Child Created!</b><br>ID: ' + data.id + '<br>Calculated Age: <b>' + data.ageDays + ' days</b><br>Vaccines attached: ' + (data.vaccines ? data.vaccines.length : 0);
+          document.getElementById('devChildName').value = data.name;
         } else {
           el.innerHTML = '<b style="color: #b91c1c;">Error:</b> ' + (data.error || 'Failed to create child');
         }

@@ -142,6 +142,26 @@ export async function runMigrations() {
     CREATE INDEX IF NOT EXISTS idx_reminders_child_id ON vaccine_reminders(child_id);
     CREATE INDEX IF NOT EXISTS idx_reminders_is_read ON vaccine_reminders(is_read);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_reminders_unique_send ON vaccine_reminders(vaccine_id, days_remaining, sent_date);
+
+    -- Photos are stored inline as compressed image data URLs, which exceed VARCHAR(1024).
+    DO $$
+    BEGIN
+      IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'parents' AND column_name = 'photo_url' AND data_type <> 'text'
+      ) THEN
+        ALTER TABLE parents ALTER COLUMN photo_url TYPE TEXT;
+      END IF;
+      IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'children' AND column_name = 'photo_url' AND data_type <> 'text'
+      ) THEN
+        ALTER TABLE children ALTER COLUMN photo_url TYPE TEXT;
+      END IF;
+    END $$;
+
+    -- Prevents duplicate birthday greetings when the reminder worker runs more than once a day.
+    ALTER TABLE children ADD COLUMN IF NOT EXISTS last_birthday_greeted_on DATE;
   `);
 
   console.log('✅ KOMA database migrations completed successfully.');

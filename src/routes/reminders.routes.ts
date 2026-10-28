@@ -5,8 +5,16 @@ import { authenticate } from '../middlewares/auth.js';
 import { validateBody } from '../middlewares/validate.js';
 import { executeReminderCron } from '../services/cronWorker.js';
 import { telegramBotService } from '../services/telegramBotService.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
+import { toIsoDate } from '../utils/ageCalculator.js';
+import { env } from '../config/env.js';
 
 const router = Router();
+
+/** Developer/maintenance endpoints are open to everyone only in DEMO_MODE; otherwise to ADMIN_TELEGRAM_IDS. */
+function isPrivileged(req: Request): boolean {
+  return env.DEMO_MODE || env.ADMIN_TELEGRAM_IDS.includes(Number(req.user?.telegramId));
+}
 
 const developerSendSchema = z.object({
   telegramId: z.number().int().positive('Telegram ID must be a valid positive integer'),
@@ -23,7 +31,7 @@ const developerSendSchema = z.object({
  * Returns upcoming due and overdue vaccines for the authenticated parent's children.
  * Includes Remaining Time Till Vaccination Due Date (measured in days) and read status.
  */
-router.get('/due', authenticate, async (req: Request, res: Response): Promise<void> => {
+router.get('/due', authenticate, asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const parentId = req.user!.id;
 
   const resDue = await query(
@@ -78,7 +86,7 @@ router.get('/due', authenticate, async (req: Request, res: Response): Promise<vo
       doseNumber: row.dose_number,
       totalDoses: row.total_doses,
       isCustom: row.is_custom,
-      dueDate: row.due_date.toISOString().split('T')[0],
+      dueDate: toIsoDate(row.due_date),
       remainingTimeTillVaccinationDueDate: daysRemaining,
       daysRemaining,
       isOverdue: daysRemaining < 0,
@@ -93,15 +101,15 @@ router.get('/due', authenticate, async (req: Request, res: Response): Promise<vo
   });
 
   res.status(200).json({ dueReminders });
-});
+}));
 
 /**
  * Read Function (REST API):
  * Allows the client or webhook to acknowledge that the parent has seen/read the reminder.
  */
-router.put('/:reminderId/read', authenticate, async (req: Request, res: Response): Promise<void> => {
+const markReadHandler = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const { reminderId } = req.params;
-  const result = await telegramBotService.markReminderAsRead(reminderId);
+  const result = await telegramBotService.markReminderAsRead(reminderId, req.user!.id);
 
   if (!result.success) {
     res.status(404).json({ error: 'Reminder record not found.' });
@@ -115,27 +123,14 @@ router.put('/:reminderId/read', authenticate, async (req: Request, res: Response
   });
 });
 
-router.post('/:reminderId/read', authenticate, async (req: Request, res: Response): Promise<void> => {
-  const { reminderId } = req.params;
-  const result = await telegramBotService.markReminderAsRead(reminderId);
-
-  if (!result.success) {
-    res.status(404).json({ error: 'Reminder record not found.' });
-    return;
-  }
-
-  res.status(200).json({
-    success: true,
-    message: 'Reminder successfully marked as seen.',
-    reminder: result.reminder,
-  });
-});
+router.put('/:reminderId/read', authenticate, markReadHandler);
+router.post('/:reminderId/read', authenticate, markReadHandler);
 
 /**
  * Read Function (Browser Fallback):
  * When parent taps the confirmation link in Telegram, renders a responsive confirmation page.
  */
-router.get('/:reminderId/read', async (req: Request, res: Response): Promise<void> => {
+router.get('/:reminderId/read', asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const { reminderId } = req.params;
   await telegramBotService.markReminderAsRead(reminderId);
 
@@ -166,7 +161,7 @@ router.get('/:reminderId/read', async (req: Request, res: Response): Promise<voi
     </body>
     </html>
   `);
-});
+}));
 
 /**
  * Developer Function:
@@ -176,7 +171,12 @@ router.post(
   '/developer-send',
   authenticate,
   validateBody(developerSendSchema),
-  async (req: Request, res: Response): Promise<void> => {
+  asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    if (!isPrivileged(req) && req.body.telegramId !== Number(req.user!.telegramId)) {
+      res.status(403).json({ error: 'You can only send test reminders to your own Telegram account.' });
+      return;
+    }
+
     const result = await telegramBotService.sendDeveloperReminder(req.body);
 
     res.status(200).json({
@@ -186,14 +186,14 @@ router.post(
         : `Failed to dispatch developer reminder: ${result.error}`,
       result,
     });
-  }
+  })
 );
 
 /**
  * Parent Telegram Bot Connectivity Status:
  * Reports whether the parent has established connectivity with the Telegram bot.
  */
-router.get('/connectivity', authenticate, async (req: Request, res: Response): Promise<void> => {
+router.get('/connectivity', authenticate, asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const parentId = req.user!.id;
   const result = await query(
     `SELECT telegram_id, telegram_username, telegram_chat_id, bot_connected, bot_connected_at 
@@ -213,20 +213,25 @@ router.get('/connectivity', authenticate, async (req: Request, res: Response): P
     telegramChatId: p.telegram_chat_id ? Number(p.telegram_chat_id) : null,
     botConnected: Boolean(p.bot_connected),
     botConnectedAt: p.bot_connected_at ? p.bot_connected_at.toISOString() : null,
-    botUsername: telegramBotService ? 'koma_login_bot' : '',
+    botUsername: env.TELEGRAM_BOT_USERNAME,
   });
-});
+}));
 
 /**
  * Triggers reminder cron run manually.
  */
-router.post('/trigger-cron', authenticate, async (req: Request, res: Response): Promise<void> => {
+router.post('/trigger-cron', authenticate, asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  if (!isPrivileged(req)) {
+    res.status(403).json({ error: 'Only administrators can trigger the reminder worker.' });
+    return;
+  }
+
   const result = await executeReminderCron();
   res.status(200).json({
     success: true,
     message: 'Manual reminder and birthday cron run triggered.',
     result,
   });
-});
+}));
 
 export default router;

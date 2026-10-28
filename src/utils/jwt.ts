@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import { AuthenticatedUser } from '../types/index.js';
@@ -23,7 +24,8 @@ export function signRefreshToken(user: AuthenticatedUser): string {
       type: 'refresh',
     },
     env.JWT_REFRESH_SECRET,
-    { expiresIn: env.JWT_REFRESH_EXPIRES_IN as any }
+    // jwtid keeps tokens issued to the same user within one second distinct (refresh_tokens.token is UNIQUE).
+    { expiresIn: env.JWT_REFRESH_EXPIRES_IN as any, jwtid: randomUUID() }
   );
 }
 

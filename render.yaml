@@ -1,37 +1,39 @@
-# render.yaml – place it in the repo root
+# Render Blueprint for the KOMA backend.
+# Secrets are never stored in this file: entries with `sync: false` are entered in the Render
+# dashboard (Environment tab) and are left untouched when the Blueprint syncs.
 services:
   - type: web
     name: koma-backend
-    env: docker
-    dockerfilePath: Dockerfile            # uses the Dockerfile above
-    plan: starter                         # or a higher‑tier plan you prefer
-    region: oregon                        # any region you like
-    branch: master                        # build from this branch
-    healthCheckPath: /health              # optional health endpoint
-    autoDeploy: true
+    runtime: docker
+    dockerfilePath: Dockerfile
+    # Free instances sleep after 15 idle minutes, which stops the 08:00 reminder job and the bot poller.
+    # The separate KOMA_Keepalive_Cron job requests /health every 10 minutes to keep this service awake.
+    plan: free
+    region: oregon
+    branch: master
+    healthCheckPath: /health
+    autoDeployTrigger: commit
 
-    # ---- Environment variables (fill in when you create the service) ----
     envVars:
-      - key: DATABASE_URL
-        value: "postgresql://postgres.cznjvmafkzldxraajskt:B0M6gZi1rXEhqUfi@aws-0-ap-northeast-2.pooler.supabase.com:5432/postgres"                         # 👉 Supabase connection string (e.g. postgresql://USER:PASSWORD@HOST:5432/DATABASE)
-        required: true
-        description: Supabase PostgreSQL connection URL
-      - key: TELEGRAM_BOT_TOKEN
-        value: "8968300080:AAGgshkR6a-XgIyibaNSAIDyMVhRlT7oIz8"
-        required: true
-        description: Telegram bot token from @BotFather
-      - key: JWT_ACCESS_SECRET
-        value: "b1d5c50d9458c5a3da1cc653a542b33d1631ef5e1add451013940c81a785211f"
-        required: true
-      - key: JWT_REFRESH_SECRET
-        value: "60c9f70e137c9acd2b27078394b19f0e0100c0e448788ac4502c32c520e288f5"
-        required: true
-      - key: CORS_ORIGINS
-        value: "https://demo.komakh.com,https://komakh.com"
-        required: false
-      - key: DEMO_MODE
-        value: "false"
-        required: false
+      - key: NODE_ENV
+        value: production    # hides stack traces and internal error messages from API responses
       - key: PORT
         value: "8000"
-        required: false
+      - key: DEMO_MODE
+        value: "false"       # true lets anyone sign in as any Telegram ID via /auth/demo-login
+      - key: CORS_ORIGINS
+        value: "https://app.komakh.com,https://demo.komakh.com,https://komakh.com"
+      - key: TELEGRAM_BOT_USERNAME
+        value: koma_login_bot
+      - key: DATABASE_URL          # Supabase connection string
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN    # from @BotFather
+        sync: false
+      - key: JWT_ACCESS_SECRET     # openssl rand -hex 32
+        sync: false
+      - key: JWT_REFRESH_SECRET    # openssl rand -hex 32
+        sync: false
+      - key: TELEGRAM_WEBHOOK_SECRET  # only needed if you switch the bot from polling to a webhook
+        sync: false
+      - key: ADMIN_TELEGRAM_IDS    # comma-separated Telegram user IDs allowed to trigger the cron / dev reminders
+        sync: false

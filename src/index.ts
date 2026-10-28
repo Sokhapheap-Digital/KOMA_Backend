@@ -6,6 +6,12 @@ import { seedVaccineTemplates, seedDemoData } from './db/seed.js';
 import { startCronWorker } from './services/cronWorker.js';
 import { telegramBotService } from './services/telegramBotService.js';
 
+// Node exits on an unhandled rejection by default, which would take down the API, the cron
+// worker and the Telegram poller together. Route handlers use asyncHandler; this is the backstop.
+process.on('unhandledRejection', (reason) => {
+  console.error('Unhandled promise rejection:', reason);
+});
+
 async function bootstrap() {
   try {
     console.log('🚀 Initializing KOMA Backend Server...');

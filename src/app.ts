@@ -3,6 +3,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import path from 'node:path';
+import { timingSafeEqual } from 'node:crypto';
 import { env } from './config/env.js';
 import { errorHandler } from './middlewares/errorHandler.js';
 
@@ -21,6 +22,10 @@ import { telegramBotService } from './services/telegramBotService.js';
 
 export const app: Express = express();
 
+// Render terminates TLS at its proxy; without this req.ip is the proxy address (one shared
+// rate-limit bucket for every user) and req.protocol is 'http'.
+app.set('trust proxy', 1);
+
 // Security and utility middleware
 app.use(helmet({ crossOriginResourcePolicy: false }));
 
@@ -36,8 +41,9 @@ app.use(
 );
 
 app.use(morgan(env.NODE_ENV === 'development' ? 'dev' : 'combined'));
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+// Photos arrive inline as base64 data URLs (see utils/validation.ts), above the 100kb default.
+app.use(express.json({ limit: '2mb' }));
+app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
 // Static uploads serving
 app.use('/uploads', express.static(path.resolve(env.UPLOAD_DIR)));
@@ -63,8 +69,20 @@ app.use('/api/v1/reminders', reminderRoutes);
 app.use('/api/v1/reference', referenceRoutes);
 app.use('/api/v1/media', mediaRoutes);
 
-// Telegram Bot Webhook endpoint
+function hasValidWebhookSecret(req: Request): boolean {
+  const received = req.get('X-Telegram-Bot-Api-Secret-Token') || '';
+  const expected = env.TELEGRAM_WEBHOOK_SECRET;
+  if (!expected || received.length !== expected.length) return false;
+  return timingSafeEqual(Buffer.from(received), Buffer.from(expected));
+}
+
+// Telegram Bot Webhook endpoint (the server uses long polling unless setWebhook was called with
+// secret_token = TELEGRAM_WEBHOOK_SECRET). Unverified updates could rewrite a parent's chat id.
 app.post('/api/v1/telegram/webhook', async (req: Request, res: Response) => {
+  if (!hasValidWebhookSecret(req)) {
+    res.status(401).json({ ok: false, error: 'Invalid webhook secret.' });
+    return;
+  }
   try {
     await telegramBotService.handleUpdate(req.body);
   } catch (err) {

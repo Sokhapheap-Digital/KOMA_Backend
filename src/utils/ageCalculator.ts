@@ -11,6 +11,18 @@ export interface FlexibleAgeInput {
 }
 
 /**
+ * Normalizes a DATE column value to 'YYYY-MM-DD'. DATE columns arrive as strings (see db/index.ts);
+ * Date objects are formatted with local calendar fields so no timezone shift is introduced.
+ */
+export function toIsoDate(value: string | Date): string {
+  if (typeof value === 'string') return value.slice(0, 10);
+  const yyyy = value.getFullYear();
+  const mm = String(value.getMonth() + 1).padStart(2, '0');
+  const dd = String(value.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+/**
  * Converts user-provided age input in various formats (days, months, years, or text)
  * to an exact age in days and corresponding ISO birth date string (YYYY-MM-DD).
  */

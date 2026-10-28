@@ -1,7 +1,7 @@
 import cron from 'node-cron';
 import { query } from '../db/index.js';
 import { telegramBotService } from './telegramBotService.js';
-import { calculateAge } from '../utils/ageCalculator.js';
+import { calculateAge, toIsoDate } from '../utils/ageCalculator.js';
 import { env } from '../config/env.js';
 
 export interface ReminderCronResult {
@@ -9,6 +9,17 @@ export interface ReminderCronResult {
   remindersSkippedAlreadySent: number;
   unconnectedParentsCount: number;
   birthdaysSent: number;
+}
+
+const DAILY_RUN_TIMEZONE = 'Asia/Phnom_Penh';
+const DAILY_RUN_HOUR = 8;
+
+/** True from 08:00 until midnight Phnom Penh time, i.e. once today's scheduled run time has passed. */
+export function isPastDailyRunTime(date: Date = new Date()): boolean {
+  const hour = Number(
+    new Intl.DateTimeFormat('en-GB', { timeZone: DAILY_RUN_TIMEZONE, hour: '2-digit', hourCycle: 'h23' }).format(date)
+  );
+  return hour >= DAILY_RUN_HOUR;
 }
 
 /**
@@ -63,7 +74,7 @@ export async function executeReminderCron(): Promise<ReminderCronResult> {
         continue;
       }
 
-      const dueDateStr = row.due_date.toISOString().split('T')[0];
+      const dueDateStr = toIsoDate(row.due_date);
       const lang = row.preferred_language === 'en' ? 'en' : 'kh';
       const childName = (lang === 'kh' && row.child_name_kh) ? row.child_name_kh : row.child_name;
       const vaccineName = (lang === 'kh' && row.name_kh) ? row.name_kh : row.name_en;
@@ -128,6 +139,8 @@ export async function executeReminderCron(): Promise<ReminderCronResult> {
       JOIN parents p ON c.parent_id = p.id
       WHERE EXTRACT(MONTH FROM c.birth_date) = EXTRACT(MONTH FROM CURRENT_DATE)
         AND EXTRACT(DAY FROM c.birth_date) = EXTRACT(DAY FROM CURRENT_DATE)
+        AND c.birth_date < CURRENT_DATE
+        AND (c.last_birthday_greeted_on IS NULL OR c.last_birthday_greeted_on < CURRENT_DATE)
         AND p.telegram_id IS NOT NULL
         AND (p.bot_connected = true OR ${env.DEMO_MODE ? 'true' : 'false'})
     `);
@@ -135,7 +148,7 @@ export async function executeReminderCron(): Promise<ReminderCronResult> {
     for (const row of birthdaysRes.rows) {
       const lang = row.preferred_language === 'en' ? 'en' : 'kh';
       const childName = (lang === 'kh' && row.child_name_kh) ? row.child_name_kh : row.child_name;
-      const birthDateStr = row.birth_date.toISOString().split('T')[0];
+      const birthDateStr = toIsoDate(row.birth_date);
       const age = calculateAge(birthDateStr);
       const targetTelegramId = Number(row.telegram_chat_id || row.telegram_id);
 
@@ -146,7 +159,10 @@ export async function executeReminderCron(): Promise<ReminderCronResult> {
         lang
       );
 
-      if (success) birthdaysSent++;
+      if (success) {
+        birthdaysSent++;
+        await query(`UPDATE children SET last_birthday_greeted_on = CURRENT_DATE WHERE id = $1`, [row.child_id]);
+      }
     }
 
     console.log(`✅ Daily reminder worker finished. Sent ${remindersSent} reminders (${remindersSkippedAlreadySent} already sent today, ${unconnectedParentsCount} unconnected) and ${birthdaysSent} birthday cards.`);
@@ -160,13 +176,20 @@ export async function executeReminderCron(): Promise<ReminderCronResult> {
 export function startCronWorker() {
   // Schedule every day at 08:00 AM UTC+7 (01:00 AM UTC)
   cron.schedule(
-    '0 8 * * *',
+    `0 ${DAILY_RUN_HOUR} * * *`,
     async () => {
       await executeReminderCron();
     },
     {
-      timezone: 'Asia/Phnom_Penh',
+      timezone: DAILY_RUN_TIMEZONE,
     }
   );
   console.log('📅 KOMA Daily Telegram Notification Worker scheduled for 08:00 AM (Indochina Time UTC+7).');
+
+  // node-cron never replays a missed run, and a Free Render instance can be asleep or restarting at 08:00.
+  // Catching up on start is safe because a second run on the same day skips everything already sent.
+  if (isPastDailyRunTime()) {
+    console.log("📅 Started after today's 08:00 run time; catching up on today's reminders.");
+    void executeReminderCron();
+  }
 }

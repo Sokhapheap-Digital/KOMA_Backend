@@ -3,18 +3,20 @@ import { z } from 'zod';
 import { growthService } from '../services/growthService.js';
 import { authenticate } from '../middlewares/auth.js';
 import { validateBody } from '../middlewares/validate.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
+import { isoDateSchema } from '../utils/validation.js';
 
 const router = Router({ mergeParams: true });
 
 const logGrowthSchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD'),
+  date: isoDateSchema,
   weightKg: z.number().positive().max(100.0, 'weightKg must be between 0 and 100 kg'),
   heightCm: z.number().positive().max(250.0, 'heightCm must be between 0 and 250 cm'),
   headCircumferenceCm: z.number().positive().max(100.0).optional(),
   notes: z.string().max(500).optional(),
 });
 
-router.get('/', authenticate, async (req: Request, res: Response): Promise<void> => {
+router.get('/', authenticate, asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const parentId = req.user!.id;
   const { childId } = req.params;
 
@@ -24,13 +26,13 @@ router.get('/', authenticate, async (req: Request, res: Response): Promise<void>
     return;
   }
   res.status(200).json({ growthRecords: records });
-});
+}));
 
 router.post(
   '/',
   authenticate,
   validateBody(logGrowthSchema),
-  async (req: Request, res: Response): Promise<void> => {
+  asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const parentId = req.user!.id;
     const { childId } = req.params;
 
@@ -40,10 +42,10 @@ router.post(
       return;
     }
     res.status(201).json(record);
-  }
+  })
 );
 
-router.delete('/:growthRecordId', authenticate, async (req: Request, res: Response): Promise<void> => {
+router.delete('/:growthRecordId', authenticate, asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const parentId = req.user!.id;
   const { childId, growthRecordId } = req.params;
 
@@ -53,6 +55,6 @@ router.delete('/:growthRecordId', authenticate, async (req: Request, res: Respon
     return;
   }
   res.status(200).json({ success: true, message: 'Growth measurement record deleted.' });
-});
+}));
 
 export default router;

@@ -1,6 +1,16 @@
 import { env } from '../config/env.js';
 import { query } from '../db/index.js';
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Messages use parse_mode HTML; unescaped <, > or & in a name makes Telegram reject the whole message. */
+export function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
 export interface DeveloperReminderParams {
   telegramId: number;
   childName: string;
@@ -186,7 +196,10 @@ class TelegramBotService {
     reminderId: string;
     language?: 'en' | 'kh';
   }): Promise<SendReminderResult> {
-    const { telegramId, childName, vaccineName, dueDate, daysRemaining, reminderId } = params;
+    const { telegramId, daysRemaining, reminderId } = params;
+    const childName = escapeHtml(params.childName);
+    const vaccineName = escapeHtml(params.vaccineName);
+    const dueDate = escapeHtml(params.dueDate);
     const language = params.language || 'kh';
 
     let message = '';
@@ -323,16 +336,28 @@ class TelegramBotService {
   /**
    * Read Function: Marks a reminder entry as seen/read in the database.
    */
-  public async markReminderAsRead(reminderId: string): Promise<{ success: boolean; reminder?: any }> {
+  public async markReminderAsRead(reminderId: string, parentId?: string): Promise<{ success: boolean; reminder?: any }> {
+    if (!UUID_PATTERN.test(reminderId)) {
+      return { success: false };
+    }
     try {
-      const res = await query(
-        `UPDATE vaccine_reminders
-         SET is_read = true,
-             read_at = NOW()
-         WHERE id = $1
-         RETURNING *`,
-        [reminderId]
-      );
+      const res = parentId
+        ? await query(
+            `UPDATE vaccine_reminders
+             SET is_read = true,
+                 read_at = COALESCE(read_at, NOW())
+             WHERE id = $1 AND parent_id = $2
+             RETURNING *`,
+            [reminderId, parentId]
+          )
+        : await query(
+            `UPDATE vaccine_reminders
+             SET is_read = true,
+                 read_at = COALESCE(read_at, NOW())
+             WHERE id = $1
+             RETURNING *`,
+            [reminderId]
+          );
 
       if (res.rows.length === 0) {
         return { success: false };
@@ -355,10 +380,14 @@ class TelegramBotService {
     chatId: number,
     username?: string,
     firstName?: string,
-    lastName?: string
+    lastName?: string,
+    isStartCommand: boolean = false
   ): Promise<boolean> {
     try {
       const fullName = [firstName, lastName].filter(Boolean).join(' ') || `Parent ${telegramId}`;
+
+      const previous = await query(`SELECT bot_connected FROM parents WHERE telegram_id = $1`, [telegramId]);
+      const wasConnected = Boolean(previous.rows[0]?.bot_connected);
 
       // Update parent record if exists, or insert new row with bot_connected = true
       const upsertRes = await query(
@@ -366,7 +395,7 @@ class TelegramBotService {
          VALUES ($1, $2, $3, $4, true, NOW())
          ON CONFLICT (telegram_id) DO UPDATE 
          SET bot_connected = true,
-             bot_connected_at = NOW(),
+             bot_connected_at = CASE WHEN parents.bot_connected THEN parents.bot_connected_at ELSE NOW() END,
              telegram_chat_id = EXCLUDED.telegram_chat_id,
              telegram_username = COALESCE(EXCLUDED.telegram_username, parents.telegram_username),
              last_interaction_at = NOW(),
@@ -378,17 +407,21 @@ class TelegramBotService {
       const parent = upsertRes.rows[0];
       const lang = parent?.preferred_language || 'kh';
 
+      if (wasConnected && !isStartCommand) {
+        return true;
+      }
+
       // Send confirmation message to Telegram user that connectivity is established
       let greeting = '';
       if (lang === 'kh') {
         greeting = `🤝 <b>ការតភ្ជាប់បានជោគជ័យ!</b>\n\n` +
-          `ជំរាបសួរ <b>${parent.name_kh || parent.name}</b>!\n` +
+          `ជំរាបសួរ <b>${escapeHtml(parent.name_kh || parent.name)}</b>!\n` +
           `ការតភ្ជាប់រវាងតេឡេក្រាមបូត KOMA និងគណនីរបស់អ្នកត្រូវបានបង្កើតឡើងដោយជោគជ័យ។ ✨\n\n` +
           `ចាប់ពីពេលនេះតទៅ ប្រព័ន្ធ KOMA នឹងផ្ញើសេចក្តីរំលឹកកាលវិភាគវ៉ាក់សាំងកូនៗរបស់អ្នក ` +
           `(ចាប់ពី ៧ ថ្ងៃមុន រហូតដល់ថ្ងៃកំណត់) ដោយផ្ទាល់តាមរយៈបូតនេះ។ 🏥👶`;
       } else {
         greeting = `🤝 <b>Connectivity Established!</b>\n\n` +
-          `Hello <b>${parent.name}</b>!\n` +
+          `Hello <b>${escapeHtml(parent.name)}</b>!\n` +
           `The connection between KOMA Telegram Bot and your account has been successfully established. ✨\n\n` +
           `KOMA will now dispatch timely vaccination schedule reminders for your children ` +
           `(starting 7 days before due date down to 0 days) directly to you right here! 🏥👶`;
@@ -456,9 +489,11 @@ class TelegramBotService {
       const username = msg.from?.username;
       const firstName = msg.from?.first_name;
       const lastName = msg.from?.last_name;
+      const isStartCommand = typeof msg.text === 'string' && msg.text.trim().startsWith('/start');
 
-      if (telegramId && chatId) {
-        await this.recordUserConnectivity(telegramId, chatId, username, firstName, lastName);
+      // Only private chats identify the parent; group messages must not overwrite telegram_chat_id.
+      if (telegramId && chatId && msg.chat?.type === 'private') {
+        await this.recordUserConnectivity(telegramId, chatId, username, firstName, lastName, isStartCommand);
       }
     }
   }
@@ -524,10 +559,10 @@ class TelegramBotService {
     let message = '';
     if (language === 'kh') {
       message = `🎂🎈 <b>រីករាយថ្ងៃខួបកំណើត ${yearsOld > 0 ? `គម្រប់ ${yearsOld} ឆ្នាំ` : ''}!</b>\n\n` +
-        `សូមជូនពរឱ្យកូនសម្លាញ់ <b>${childName}</b> មានសុខភាពល្អបរិបូរណ៍ ប្រាជ្ញាឈ្លាសវៃ និងសុភមង្គលជានិច្ច ពីក្រុមការងារ KOMA! 💖👶🎉`;
+        `សូមជូនពរឱ្យកូនសម្លាញ់ <b>${escapeHtml(childName)}</b> មានសុខភាពល្អបរិបូរណ៍ ប្រាជ្ញាឈ្លាសវៃ និងសុភមង្គលជានិច្ច ពីក្រុមការងារ KOMA! 💖👶🎉`;
     } else {
       message = `🎂🎈 <b>Happy Birthday ${yearsOld > 0 ? `(${yearsOld} Years Old)` : ''}!</b>\n\n` +
-        `Wishing sweet <b>${childName}</b> vibrant health, wisdom, and endless happiness from the KOMA team! 💖👶🎉`;
+        `Wishing sweet <b>${escapeHtml(childName)}</b> vibrant health, wisdom, and endless happiness from the KOMA team! 💖👶🎉`;
     }
 
     const res = await this.sendMessage(telegramId, message);
